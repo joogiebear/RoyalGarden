@@ -176,13 +176,13 @@ public final class RoyalGardenExtension extends Extension {
         reloadFiles();
     }
 
-    private void reloadFiles() {
+    private java.util.List<String> reloadFiles() {
         if (config == null) {
             if (isReady()) {
                 getLogger().warning("RoyalGarden is idle because a config file could not be read at startup;"
                         + " restart the server to apply the fixed file.");
             }
-            return;
+            return java.util.List.of();
         }
         config.reload();
         com.mystipixel.royalgarden.garden.Farmhouse.configure(dataDir(), config.yaml().getConfigurationSection("farmhouse"),
@@ -225,6 +225,7 @@ public final class RoyalGardenExtension extends Extension {
             getLogger().warning("Reloaded, but " + String.join(", ", broken) + " could not be read: the last good"
                     + " copy of each stays in use until it is fixed (see the errors above).");
         }
+        return broken;
     }
 
     // A host reload cancels every task the host owns, ours included; start again the ones not rescheduled above.
