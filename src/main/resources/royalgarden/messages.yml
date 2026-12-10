@@ -242,6 +242,7 @@ admin-presets-line: "&f  %preset%%flags%"
 admin-presets-default: " &e(default)"
 admin-presets-selectable: " &b(players)"
 admin-reloaded: "&aReloaded config.yml, messages.yml, presets.yml, milestones.yml, levels.yml, visitors.yml, upgrades.yml, composter.yml and pests.yml."
+admin-reload-kept: "&eReloaded, but &f%files% &ecould not be read: the last good copy of each stays in use until it is fixed. See the console for the error."
 # %player%
 admin-unknown-player: "&cNo player called %player% has played here."
 admin-no-garden: "&c%player% has no Garden yet."

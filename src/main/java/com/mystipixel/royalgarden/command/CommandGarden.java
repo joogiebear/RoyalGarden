@@ -63,7 +63,8 @@ public final class CommandGarden extends PluginCommand {
 
     private final GardenWorlds worlds;
     private final Messages messages;
-    private final Runnable reload;
+    // reloads every file; returns the ones that could not be read (kept as they were)
+    private final Supplier<java.util.List<String>> reload;
     private final Supplier<Location> evacuateTo;
     private MilestoneService milestones;
     private MilestoneMenu milestoneMenu;
@@ -79,7 +80,7 @@ public final class CommandGarden extends PluginCommand {
     private ClearingService clearing;
 
     public CommandGarden(EcoPlugin plugin, String name, GardenWorlds worlds, Messages messages,
-                         Runnable reload, Supplier<Location> evacuateTo) {
+                         Supplier<java.util.List<String>> reload, Supplier<Location> evacuateTo) {
         // Not players-only: the console needs the admin tools, since other plugins run rewards through it.
         super(plugin, name, PERMISSION, false);
         this.worlds = worlds;
@@ -143,8 +144,12 @@ public final class CommandGarden extends PluginCommand {
             case "clear" -> clear(sender, arg, args.size() > 2 ? args.get(2) : null);
             case "info" -> info(sender, arg);
             case "reload" -> {
-                reload.run();
-                messages.send(sender, "admin-reloaded");
+                java.util.List<String> kept = reload.get();
+                if (kept.isEmpty()) {
+                    messages.send(sender, "admin-reloaded");
+                } else {
+                    messages.send(sender, "admin-reload-kept", "%files%", String.join(", ", kept));
+                }
             }
             default -> messages.send(sender, "console-help");
         }
@@ -324,8 +329,12 @@ public final class CommandGarden extends PluginCommand {
                     "%preset%", arg);
             case "presets" -> list(player, presets);
             case "reload" -> {
-                reload.run();
-                messages.send(player, "admin-reloaded");
+                java.util.List<String> kept = reload.get();
+                if (kept.isEmpty()) {
+                    messages.send(player, "admin-reloaded");
+                } else {
+                    messages.send(player, "admin-reload-kept", "%files%", String.join(", ", kept));
+                }
             }
             case "reset" -> reset(player, arg, args.size() > 2 && args.get(2).equalsIgnoreCase("world"));
             case "unlock", "lock" -> setLock(player, verb.equals("unlock"), arg, args.size() > 2 ? args.get(2) : null);
