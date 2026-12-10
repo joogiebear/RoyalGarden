@@ -97,8 +97,10 @@ whether the ground exists.
 
 **Worlds come from the host.** `GardenWorlds` calls RoyalSkyblock's `IslandWorldService`, which is
 name-based rather than island-based — hand it a name, get back a Bukkit `World`. So Gardens get
-ASP SlimeWorlds, the unload grace period and the save-on-shutdown guarantees for free, and this
-extension never imports an ASP type. Ownership needs no storage either: the world is named
+ASP SlimeWorlds and the host's save-on-shutdown (RoyalSkyblock 2026.50 or later saves extension worlds
+too), and this extension never imports an ASP type. The host only unloads islands, so `GardenUnloader`
+unloads empty Gardens itself after `world.unload-grace-seconds` and saves occupied ones every
+`world.autosave-minutes`. Ownership needs no storage either: the world is named
 `garden_<uuid>`, so the name *is* the record.
 
 Two things that fell out of building it:

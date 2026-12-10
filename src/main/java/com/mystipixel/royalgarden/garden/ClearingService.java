@@ -59,7 +59,7 @@ public final class ClearingService implements Listener {
     }
 
     public void start() {
-        if (saver == null) {
+        if (saver == null || saver.isCancelled()) {   // a host reload cancels every task it owns
             saver = Bukkit.getScheduler().runTaskTimer(plugin, this::flush, SAVE_TICKS, SAVE_TICKS);
         }
     }

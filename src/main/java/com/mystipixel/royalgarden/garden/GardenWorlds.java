@@ -26,8 +26,8 @@ import java.util.logging.Logger;
 
 /**
  * One Garden world per player, created on first visit. Worlds come from RoyalSkyblock's name-based
- * {@link IslandWorldService}, so this gets ASP-backed worlds, unload grace and save-on-shutdown without
- * importing an ASP type. The world name is derived from the owner's UUID, so it is the ownership record.
+ * {@link IslandWorldService}, so this gets ASP-backed worlds and save-on-shutdown without
+ * importing an ASP type; {@link GardenUnloader} unloads empty ones. The world name is derived from the owner's UUID, so it is the ownership record.
  */
 public final class GardenWorlds {
 

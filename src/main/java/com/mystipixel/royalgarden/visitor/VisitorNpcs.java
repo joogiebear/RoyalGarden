@@ -169,7 +169,7 @@ public final class VisitorNpcs implements Listener {
             return;
         }
         walking.put(entity.getUniqueId(), to.clone());
-        if (walker == null) {
+        if (walker == null || walker.isCancelled()) {   // a host reload cancels every task it owns
             walker = Bukkit.getScheduler().runTaskTimer(plugin, this::step, 1L, 1L);
         }
     }

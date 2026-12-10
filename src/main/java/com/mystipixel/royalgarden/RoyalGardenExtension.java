@@ -84,6 +84,8 @@ public final class RoyalGardenExtension extends Extension {
     private CurrencyService currency;
 
     private GardenConfig config;
+    private com.mystipixel.royalgarden.garden.GardenUnloader unloader;
+    private org.bukkit.scheduler.BukkitTask unloadTicker;
     private Messages messages;
     private PresetLibrary presets;
     private BuildQueue queue;
@@ -201,8 +203,37 @@ public final class RoyalGardenExtension extends Extension {
         PestHolders.refreshAll();
         schedulePests();
         gardens.refreshFarmhouses();                   // a changed farmhouse rebuilds loaded Gardens now, not on next load
-        getLogger().info("Reloaded config.yml, messages.yml, presets.yml, milestones.yml, levels.yml, "
-                + "visitors.yml, upgrades.yml, composter.yml and pests.yml.");
+        restartTimers();
+        java.util.List<String> broken = new java.util.ArrayList<>();
+        for (Object file : new Object[]{config, messages, milestoneConfig, levelConfig, visitorConfig, upgradeConfig,
+                composterConfig, pestConfig}) {
+            if (file instanceof com.mystipixel.royalgarden.config.YamlFile yaml && yaml.isBroken()) {
+                broken.add(yaml.fileName());
+            }
+        }
+        if (presets.isBroken()) {
+            broken.add("presets.yml");
+        }
+        if (broken.isEmpty()) {
+            getLogger().info("Reloaded config.yml, messages.yml, presets.yml, milestones.yml, levels.yml, "
+                    + "visitors.yml, upgrades.yml, composter.yml and pests.yml.");
+        } else {
+            getLogger().warning("Reloaded, but " + String.join(", ", broken) + " could not be read: the last good"
+                    + " copy of each stays in use until it is fixed (see the errors above).");
+        }
+    }
+
+    // A host reload cancels every task the host owns, ours included; start again the ones not rescheduled above.
+    private void restartTimers() {
+        if (milestoneListener != null && (milestoneSweeper == null || milestoneSweeper.isCancelled())) {
+            milestoneSweeper = Bukkit.getScheduler().runTaskTimer(getPlugin(), milestoneListener::clearStale, 20L, 20L);
+        }
+        if (unloader != null && (unloadTicker == null || unloadTicker.isCancelled())) {
+            unloadTicker = Bukkit.getScheduler().runTaskTimer(getPlugin(), unloader::tick, 20L, 20L);
+        }
+        if (clearing != null) {
+            clearing.start();
+        }
     }
 
     // plugins/RoyalSkyblock/extensions/<name>/. Not getDataFolder(), which returns the host's folder.
@@ -238,6 +269,13 @@ public final class RoyalGardenExtension extends Extension {
         migrateStrayData(data);
 
         this.config = new GardenConfig(data, getLogger());
+        if (config.isBroken()) {
+            // Running on the shipped defaults would reshape every board (layout:) and reprice everything.
+            getLogger().severe("RoyalGarden is idle: config.yml could not be read (see above). Fix it and restart;"
+                    + " Gardens are untouched.");
+            this.config = null;
+            return;
+        }
         String layoutProblem = GardenLayout.configure(config.grid(), config.plotSize(), config.groundY());
         if (layoutProblem != null) {
             getLogger().severe(layoutProblem + "; using the default 5x5 board of 96-block plots.");
@@ -249,6 +287,14 @@ public final class RoyalGardenExtension extends Extension {
         this.writer = new YamlWriter(getLogger());
         GardenStore store = new GardenStore(data, getLogger(), writer);
         this.presets = new PresetLibrary(data, messages, getLogger());
+        if (presets.isBroken()) {
+            // presets.yml has no defaults behind it: running now would show an empty catalogue
+            getLogger().severe("RoyalGarden is idle: presets.yml could not be read (see above). Fix it and restart;"
+                    + " Gardens are untouched.");
+            this.config = null;
+            this.presets = null;
+            return;
+        }
         this.queue = new BuildQueue(getPlugin(), config, worlds, getLogger());
         this.gardens = new GardenWorlds(getPlugin(), config, worlds, store, presets, queue, getLogger());
 
@@ -303,6 +349,9 @@ public final class RoyalGardenExtension extends Extension {
         menu.setLevelPlaceholders(levels::placeholders);
         scheduleMilestoneSaves();
         this.milestoneSweeper = Bukkit.getScheduler().runTaskTimer(getPlugin(), milestoneListener::clearStale, 20L, 20L);
+        this.unloader = new com.mystipixel.royalgarden.garden.GardenUnloader(getPlugin(), config, worlds, gardens, queue,
+                getLogger());
+        this.unloadTicker = Bukkit.getScheduler().runTaskTimer(getPlugin(), unloader::tick, 20L, 20L);
 
         this.visitorConfig = new VisitorConfig(data, getLogger());
         VisitorStore visitorStore = new VisitorStore(data, getLogger(), writer);
@@ -529,6 +578,11 @@ public final class RoyalGardenExtension extends Extension {
             milestoneSweeper.cancel();
             milestoneSweeper = null;
         }
+        if (unloadTicker != null) {
+            unloadTicker.cancel();
+            unloadTicker = null;
+        }
+        unloader = null;
         if (milestoneStore != null) {
             milestoneStore.saveAll();
             milestoneStore = null;

@@ -104,7 +104,7 @@ public final class BuildQueue {
     /** Main thread only. */
     public void submit(Job job) {
         jobs.addLast(job);
-        if (task == null) {
+        if (task == null || task.isCancelled()) {   // a host reload cancels every task it owns
             task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
         }
     }
