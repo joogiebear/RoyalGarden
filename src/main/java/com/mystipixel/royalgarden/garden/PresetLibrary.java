@@ -86,12 +86,12 @@ public final class PresetLibrary {
         }
     }
 
-    /** Also drops cached templates so recaptured files are picked up. */
     /** Whether presets.yml failed to parse on its last read. */
     public boolean isBroken() {
         return index.isBroken();
     }
 
+    /** Also drops cached templates so recaptured files are picked up. */
     public void reload() {
         index.reload();
         cache.clear();

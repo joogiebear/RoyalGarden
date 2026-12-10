@@ -174,6 +174,13 @@ public final class VisitorNpcs implements Listener {
         }
     }
 
+    /** Start the walker again if anyone is mid-walk, after a host reload cancelled it. Main thread. */
+    public void resume() {
+        if (!walking.isEmpty() && (walker == null || walker.isCancelled())) {
+            walker = Bukkit.getScheduler().runTaskTimer(plugin, this::step, 1L, 1L);
+        }
+    }
+
     // Stops the task once nobody is walking.
     private void step() {
         double speed = service.config().walkSpeed();

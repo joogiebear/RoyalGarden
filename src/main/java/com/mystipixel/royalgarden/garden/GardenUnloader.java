@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 
@@ -31,7 +32,7 @@ public final class GardenUnloader {
     private final BuildQueue queue;
     private final Logger logger;
 
-    // world name to when it was first seen empty; present only while empty
+    // world name to when it was first seen empty; present only while empty and loaded
     private final Map<String, Long> emptySince = new ConcurrentHashMap<>();
     private final Set<String> unloading = ConcurrentHashMap.newKeySet();
     private long lastAutosave = System.currentTimeMillis();
@@ -44,6 +45,12 @@ public final class GardenUnloader {
         this.gardens = gardens;
         this.queue = queue;
         this.logger = logger;
+        gardens.onOpened(this::touch);
+    }
+
+    /** Someone is on their way in: start the empty clock again. */
+    public void touch(String name) {
+        emptySince.remove(name);
     }
 
     /** Main thread, once a second. */
@@ -56,12 +63,19 @@ public final class GardenUnloader {
             lastAutosave = now;
         }
         List<World> ready = new ArrayList<>();
+        Set<String> seen = new java.util.HashSet<>();
         for (World world : Bukkit.getWorlds()) {
             if (!GardenWorlds.isGarden(world)) {
                 continue;
             }
             String name = world.getName();
+            seen.add(name);
             if (unloading.contains(name)) {
+                continue;
+            }
+            UUID owner = GardenWorlds.ownerOf(world);
+            if (owner != null && gardens.isOpening(owner)) {
+                emptySince.remove(name);    // being opened or created: someone is about to arrive
                 continue;
             }
             if (!world.getPlayers().isEmpty()) {
@@ -85,6 +99,7 @@ public final class GardenUnloader {
                 ready.add(world);
             }
         }
+        emptySince.keySet().retainAll(seen);   // unloaded or deleted elsewhere: a re-created Garden starts fresh
         ready.sort(Comparator.comparingLong(world -> emptySince.getOrDefault(world.getName(), now)));
         int budget = config.maxUnloadsPerTick();
         for (int i = 0; i < Math.min(budget, ready.size()); i++) {
@@ -93,17 +108,27 @@ public final class GardenUnloader {
     }
 
     private void save(String name) {
-        worlds.saveIsland(name).exceptionally(error -> {
+        if (gardens.isBusy(name)) {
+            return;                         // the save in flight is recent enough
+        }
+        CompletableFuture<Void> saved = worlds.saveIsland(name).exceptionally(error -> {
             logger.warning("Could not save Garden '" + name + "': " + error.getMessage());
             return null;
         });
+        gardens.track(name, saved);
     }
 
     private void unload(World world) {
         String name = world.getName();
         UUID owner = GardenWorlds.ownerOf(world);
+        if (gardens.isBusy(name)) {
+            return;                         // a save is still landing; next pass
+        }
         unloading.add(name);
-        worlds.unloadIsland(name, true).whenComplete((ignored, error) -> Bukkit.getScheduler().runTask(plugin, () -> {
+        CompletableFuture<Void> unloaded = worlds.unloadIsland(name, true);
+        gardens.track(name, unloaded);
+        unloaded.whenComplete((ignored, error) -> {
+            // cleared here, not in a scheduled task: a cancelled task would leave the Garden stuck as unloading
             unloading.remove(name);
             emptySince.remove(name);
             if (error != null) {
@@ -112,8 +137,12 @@ public final class GardenUnloader {
                 return;
             }
             if (owner != null) {
-                gardens.forget(owner);
+                if (Bukkit.isPrimaryThread()) {
+                    gardens.forget(owner);
+                } else if (plugin.isEnabled()) {
+                    Bukkit.getScheduler().runTask(plugin, () -> gardens.forget(owner));
+                }
             }
-        }));
+        });
     }
 }

@@ -178,6 +178,10 @@ public final class RoyalGardenExtension extends Extension {
 
     private void reloadFiles() {
         if (config == null) {
+            if (isReady()) {
+                getLogger().warning("RoyalGarden is idle because a config file could not be read at startup;"
+                        + " restart the server to apply the fixed file.");
+            }
             return;
         }
         config.reload();
@@ -233,6 +237,12 @@ public final class RoyalGardenExtension extends Extension {
         }
         if (clearing != null) {
             clearing.start();
+        }
+        if (queue != null) {
+            queue.resume();
+        }
+        if (visitorNpcs != null) {
+            visitorNpcs.resume();
         }
     }
 

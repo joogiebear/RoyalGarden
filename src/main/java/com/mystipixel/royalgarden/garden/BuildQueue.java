@@ -110,6 +110,13 @@ public final class BuildQueue {
     }
 
     /** Queued or being written right now. */
+    /** Start the timer again if jobs are waiting, after a host reload cancelled it. Main thread. */
+    public void resume() {
+        if (!jobs.isEmpty() && (task == null || task.isCancelled())) {
+            task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
+        }
+    }
+
     public boolean isBuilding(String world, int px, int pz) {
         for (Job job : jobs) {
             if (job.covers(world, px, pz)) {
