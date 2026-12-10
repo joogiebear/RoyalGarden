@@ -148,7 +148,7 @@ public final class CommandGarden extends PluginCommand {
                 if (kept.isEmpty()) {
                     messages.send(sender, "admin-reloaded");
                 } else {
-                    messages.send(sender, "admin-reload-kept", "files", String.join(", ", kept));
+                    messages.send(sender, "admin-reload-kept", "%files%", String.join(", ", kept));
                 }
             }
             default -> messages.send(sender, "console-help");
@@ -333,7 +333,7 @@ public final class CommandGarden extends PluginCommand {
                 if (kept.isEmpty()) {
                     messages.send(player, "admin-reloaded");
                 } else {
-                    messages.send(player, "admin-reload-kept", "files", String.join(", ", kept));
+                    messages.send(player, "admin-reload-kept", "%files%", String.join(", ", kept));
                 }
             }
             case "reset" -> reset(player, arg, args.size() > 2 && args.get(2).equalsIgnoreCase("world"));
