@@ -28,6 +28,10 @@ public class YamlFile {
     private final boolean withDefaults;
     protected final Logger logger;
     private YamlConfiguration yaml = new YamlConfiguration();
+    // whether a load has ever succeeded, so a later broken edit can keep it
+    private boolean loadedGood;
+    // whether the most recent read failed
+    private boolean broken;
 
     public YamlFile(File dataFolder, String name, Logger logger) {
         this(dataFolder, name, logger, true);
@@ -46,20 +50,29 @@ public class YamlFile {
     }
 
     /**
-     * Re-read the file from disk. A file that fails to parse is logged and left untouched, and the shipped
-     * defaults are used until it is fixed.
+     * Re-read the file from disk. A file that fails to parse is logged and left untouched. On a reload the
+     * last good copy stays in use; on the first read {@link #isBroken()} says so, and the shipped defaults
+     * are only a fallback for files where that is harmless.
      */
     public void reload() {
         if (!file.exists()) {
             saveBundled();
         }
         YamlConfiguration loaded = new YamlConfiguration();
+        broken = false;
         if (file.exists()) {
             try {
                 loaded.load(file);
-            } catch (IOException | InvalidConfigurationException broken) {
+                loadedGood = true;
+            } catch (IOException | InvalidConfigurationException error) {
+                broken = true;
+                if (loadedGood) {
+                    logger.severe(name + " could not be read, so the last good copy stays in use until it is "
+                            + "fixed: " + error.getMessage());
+                    return;
+                }
                 logger.severe(name + " could not be read, so the shipped defaults are in use until it is "
-                        + "fixed: " + broken.getMessage());
+                        + "fixed: " + error.getMessage());
                 loaded = new YamlConfiguration();
             }
         }
@@ -68,6 +81,15 @@ public class YamlFile {
             loaded.setDefaults(defaults);
         }
         this.yaml = loaded;
+    }
+
+    /** Whether the last read of this file failed to parse (the earlier good copy or the defaults are in use). */
+    public boolean isBroken() {
+        return broken;
+    }
+
+    public String fileName() {
+        return name;
     }
 
     /** With the shipped copy behind it as defaults. */

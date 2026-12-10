@@ -166,6 +166,13 @@ presets:
     confirm-window: 10s
 
 world:
+  # An empty Garden is saved at once and unloaded after this many seconds,
+  # so a quick trip out and back doesn't reload it.
+  unload-grace-seconds: 60
+  # Most Gardens unloaded per second, so a mass logout doesn't stall the server.
+  max-unloads-per-tick: 2
+  # Gardens players are in are saved this often (minutes). 0 = off.
+  autosave-minutes: 5
   difficulty: peaceful
   # Any gamerule; both the classic names and the 26.2 ids work.
   gamerules:

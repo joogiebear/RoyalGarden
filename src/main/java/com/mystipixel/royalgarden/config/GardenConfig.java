@@ -63,6 +63,21 @@ public final class GardenConfig extends YamlFile {
         return yaml().getString("clearing.progress-bar.empty");
     }
 
+    /** Seconds an empty Garden stays loaded before it is unloaded. */
+    public long unloadGraceSeconds() {
+        return Math.max(0, yaml().getLong("world.unload-grace-seconds", 60));
+    }
+
+    /** Most Gardens unloaded in one pass, so a mass logout doesn't stall a tick. */
+    public int maxUnloadsPerTick() {
+        return Math.max(1, yaml().getInt("world.max-unloads-per-tick", 2));
+    }
+
+    /** Minutes between saves of Gardens players are in; 0 turns it off. */
+    public long autosaveMinutes() {
+        return Math.max(0, yaml().getLong("world.autosave-minutes", 5));
+    }
+
     // Layout: read at startup only.
 
     public int grid() {

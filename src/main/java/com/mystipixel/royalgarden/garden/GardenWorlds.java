@@ -26,8 +26,8 @@ import java.util.logging.Logger;
 
 /**
  * One Garden world per player, created on first visit. Worlds come from RoyalSkyblock's name-based
- * {@link IslandWorldService}, so this gets ASP-backed worlds, unload grace and save-on-shutdown without
- * importing an ASP type. The world name is derived from the owner's UUID, so it is the ownership record.
+ * {@link IslandWorldService}, so this gets ASP-backed worlds and save-on-shutdown without
+ * importing an ASP type; {@link GardenUnloader} unloads empty ones. The world name is derived from the owner's UUID, so it is the ownership record.
  */
 public final class GardenWorlds {
 
@@ -44,6 +44,12 @@ public final class GardenWorlds {
 
     // Opens in flight, so two requests for the same Garden share one load or one creation.
     private final Map<UUID, CompletableFuture<World>> opening = new ConcurrentHashMap<>();
+
+    // saves and unloads the unloader has in flight, by world name: an open or a reset waits for them
+    private final Map<String, CompletableFuture<Void>> busy = new ConcurrentHashMap<>();
+
+    // told whenever a Garden opens, so the unloader restarts its clock
+    private Consumer<String> onOpened = name -> { };
 
     // owners whose state a placeholder asked for off the main thread, waiting for the main thread to read it
     private final java.util.Set<UUID> loadingForPeek = ConcurrentHashMap.newKeySet();
@@ -64,6 +70,38 @@ public final class GardenWorlds {
 
     public PresetLibrary presets() {
         return presets;
+    }
+
+    /** Whether an open of this owner's Garden is in flight. */
+    public boolean isOpening(UUID owner) {
+        return opening.containsKey(owner);
+    }
+
+    /** Told the world name each time a Garden is opened. */
+    public void onOpened(Consumer<String> action) {
+        this.onOpened = action == null ? name -> { } : action;
+    }
+
+    /** A save or unload of {@code name} that opens and resets must wait for. */
+    public void track(String name, CompletableFuture<?> work) {
+        CompletableFuture<Void> done = work.handle((ignored, error) -> null);
+        busy.put(name, done);
+        done.whenComplete((ignored, error) -> busy.remove(name, done));
+    }
+
+    /** Whether a tracked save or unload of {@code name} is still running. */
+    public boolean isBusy(String name) {
+        CompletableFuture<Void> work = busy.get(name);
+        return work != null && !work.isDone();
+    }
+
+    // completes (on the main thread) once nothing tracked is running on the world
+    private CompletableFuture<Void> idle(String name) {
+        CompletableFuture<Void> work = busy.get(name);
+        if (work == null || work.isDone()) {
+            return CompletableFuture.completedFuture(null);
+        }
+        return work.thenCompose(ignored -> onMain(() -> null));
     }
 
     /** Run on every Garden after {@link #prepare}. */
@@ -256,7 +294,9 @@ public final class GardenWorlds {
             return inFlight;
         }
         String name = worldName(owner);
-        load(name)
+        // an unload in flight would pull the world out from under us; once it is done, load reads its save
+        idle(name)
+                .thenCompose(ignored -> load(name))
                 .thenCompose(world -> world != null
                         ? CompletableFuture.completedFuture(world)
                         : create(name))
@@ -266,6 +306,7 @@ public final class GardenWorlds {
                 }))
                 .whenComplete((world, error) -> {
                     opening.remove(owner, result);
+                    onOpened.accept(name);
                     if (error != null) {
                         result.completeExceptionally(error);
                     } else {
@@ -588,10 +629,12 @@ public final class GardenWorlds {
                 player.teleport(evacuateTo);
             }
         }
-        CompletableFuture<Void> unloaded = worlds.isLoaded(name)
-                ? worlds.unloadIsland(name, false)
-                : CompletableFuture.completedFuture(null);
-        return unloaded.thenCompose(ignored -> worlds.deleteIsland(name));
+        // a save still landing after the delete would bring the old world back
+        return idle(name)
+                .thenCompose(ignored -> worlds.isLoaded(name)
+                        ? worlds.unloadIsland(name, false)
+                        : CompletableFuture.completedFuture(null))
+                .thenCompose(ignored -> worlds.deleteIsland(name));
     }
 
     // Walks an async failure's cause chain looking for ASP's "no such world" signal.
