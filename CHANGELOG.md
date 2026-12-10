@@ -1,3 +1,25 @@
+## 2026.50.0 - 2026-12-10
+
+### Features
+- buy a visitor's missing items from RoyalBazaar (`ea910a1`)
+
+### Fixes
+- /garden reload says in chat which files were kept (`db0c3e1`)
+- review follow-ups for the Garden unloader (`c5548f9`)
+- unload empty Gardens, keep the last good config on a typo, restart timers after a host reload (`2399e9a`)
+- throttle the milestone action bar and read the progress bar once per reload (`5ebe6d1`)
+- build a new Garden's centre plot through the build queue (`75d30b9`)
+- compile the milestone world patterns once per reload (`a4e8de0`)
+- parse protection switches and spawn reasons once per reload (`b176b59`)
+- read a chunk's placed-crop marks once per cane or cactus column (`0ebaa96`)
+- keep Garden placeholders from loading state off the main thread (`20d4724`)
+- write Garden YAML files on a background writer thread (`8069060`)
+- stop parsing offline players' files on every placeholder (`1ea35ee`)
+- check the visitor and the player's money before buying from the Bazaar (`03e24a0`)
+
+### Other
+- Fix %files% placeholder in reload warning (`55d33bd`)
+
 ## 2026.41.0 - 2026-10-10
 
 ### Features
