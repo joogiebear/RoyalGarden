@@ -1,3 +1,13 @@
+## 2026.50.1 - 2026-12-10
+
+### Fixes
+- ship current gamerule ids, keep old names working, restore the plot cooldown when a failed rebuild is refunded (`0977455`)
+- /garden says why the Garden is disabled instead of Unknown command (`a4c5bf4`)
+- Garden placeholders no longer fail while a Garden is changing (`a295df0`)
+- a Garden that fails to open no longer stays stuck until restart (`a9ad2c4`)
+- refund a paid preset rebuild that fails to build (`e475f57`)
+- refund plot unlocks and crop upgrades that cannot be saved (`46c8ecc`)
+
 ## 2026.50.0 - 2026-12-10
 
 ### Features
