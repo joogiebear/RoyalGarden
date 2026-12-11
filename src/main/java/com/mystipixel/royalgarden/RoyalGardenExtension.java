@@ -2,6 +2,7 @@ package com.mystipixel.royalgarden;
 
 import com.mystipixel.royalgarden.command.CommandDesk;
 import com.mystipixel.royalgarden.command.CommandGarden;
+import com.mystipixel.royalgarden.command.CommandGardenIdle;
 import com.mystipixel.royalgarden.composter.ComposterBlock;
 import com.mystipixel.royalgarden.composter.ComposterConfig;
 import com.mystipixel.royalgarden.composter.ComposterMenu;
@@ -96,6 +97,11 @@ public final class RoyalGardenExtension extends Extension {
     private ClearingService clearing;
     private PluginCommand gardenCommand;
     private PluginCommand deskCommand;
+    // /garden while idle: says why, does nothing else
+    private PluginCommand idleCommand;
+    // why start() left the Garden idle, for idleCommand; null when it started
+    private String idleReason;
+    private String gardenCommandName = "garden";
     private LevelConfig levelConfig;
     private MilestoneConfig milestoneConfig;
     private MilestoneStore milestoneStore;
@@ -142,6 +148,11 @@ public final class RoyalGardenExtension extends Extension {
     @Override
     protected void onAfterLoad() {
         RoyalSkyblockPlugin host = RoyalSkyblockPlugin.Companion.get();
+        if (!enabledByHost(host)) {
+            getLogger().info("RoyalGarden is listed in extensions.disabled in RoyalSkyblock's config.yml, so it "
+                    + "stays off.");
+            return;
+        }
 
         // The fields behind these accessors are private; the accessors are not, which is what lets this be
         // an extension without touching RoyalSkyblock.
@@ -154,16 +165,53 @@ public final class RoyalGardenExtension extends Extension {
             getLogger().warning("RoyalGarden is loaded but idle: the host has no island services. "
                     + "Advanced Slime Paper is required for island worlds; on plain Paper "
                     + "RoyalSkyblock aborts before creating them.");
+            registerIdleCommand("the island world backend is unavailable, see console");
             return;
         }
 
         getLogger().info("Host services resolved, world backend is "
                 + this.worlds.getClass().getSimpleName() + ".");
+        idleReason = null;
         try {
             start(host);
-        } catch (RuntimeException failed) {
+        } catch (Throwable failed) {
+            // Throwable, not RuntimeException: a NoSuchMethodError after a host update must not escape into
+            // eco's afterLoad loop, which would skip every later extension's onAfterLoad.
             getLogger().log(java.util.logging.Level.SEVERE, "RoyalGarden could not start; the host is "
                     + "unaffected.", failed);
+            try {
+                onDisable();                         // a partial start leaves listeners and tasks behind
+            } catch (Throwable cleanup) {
+                getLogger().log(java.util.logging.Level.WARNING, "Could not fully undo the failed start", cleanup);
+            }
+            idleReason = "it failed to start, see console";
+        }
+        if (idleReason != null) {
+            registerIdleCommand(idleReason);
+        }
+    }
+
+    // extensions.disabled in the host's config.yml. A host too old to have the check runs everything.
+    private boolean enabledByHost(RoyalSkyblockPlugin host) {
+        try {
+            return host.extensionEnabled(getName());
+        } catch (LinkageError | RuntimeException unknown) {
+            return true;
+        }
+    }
+
+    // So an idle Garden answers /garden with a reason rather than "Unknown command". Never opens anything.
+    private void registerIdleCommand(String reason) {
+        if (idleCommand != null || gardenCommand != null) {
+            return;
+        }
+        try {
+            declare(CommandGarden.PERMISSION, PermissionDefault.TRUE, "Go to your Garden.");
+            PluginCommand idle = new CommandGardenIdle(getPlugin(), gardenCommandName, reason);
+            idle.register();
+            this.idleCommand = idle;
+        } catch (Throwable failed) {
+            getLogger().log(java.util.logging.Level.WARNING, "Could not register the idle /garden command", failed);
         }
     }
 
@@ -285,8 +333,10 @@ public final class RoyalGardenExtension extends Extension {
             getLogger().severe("RoyalGarden is idle: config.yml could not be read (see above). Fix it and restart;"
                     + " Gardens are untouched.");
             this.config = null;
+            this.idleReason = "config.yml could not be read, see console";
             return;
         }
+        this.gardenCommandName = config.commandName("garden", "garden");
         String layoutProblem = GardenLayout.configure(config.grid(), config.plotSize(), config.groundY());
         if (layoutProblem != null) {
             getLogger().severe(layoutProblem + "; using the default 5x5 board of 96-block plots.");
@@ -304,10 +354,18 @@ public final class RoyalGardenExtension extends Extension {
                     + " Gardens are untouched.");
             this.config = null;
             this.presets = null;
+            this.idleReason = "presets.yml could not be read, see console";
             return;
         }
         this.queue = new BuildQueue(getPlugin(), config, worlds, getLogger());
         this.gardens = new GardenWorlds(getPlugin(), config, worlds, store, presets, queue, getLogger());
+        gardens.setBackendReady(() -> {
+            try {
+                return host.isWorldBackendReady();
+            } catch (LinkageError olderHost) {
+                return true;
+            }
+        });
 
         UnlockService unlocks = new UnlockService(config, messages, currency, gardens, getLogger());
         PresetService presetService = new PresetService(config, messages, currency, gardens);
@@ -454,7 +512,7 @@ public final class RoyalGardenExtension extends Extension {
             return value != null ? value : pestLookup.resolve(player, key);
         });
 
-        CommandGarden garden = new CommandGarden(getPlugin(), config.commandName("garden", "garden"), gardens,
+        CommandGarden garden = new CommandGarden(getPlugin(), gardenCommandName, gardens,
                 messages, this::reloadFiles, () -> evacuationPoint(host));
         garden.setMilestones(milestones, milestoneMenu);
         garden.setLevels(levels);
@@ -569,6 +627,10 @@ public final class RoyalGardenExtension extends Extension {
      */
     @Override
     protected void onDisable() {
+        if (idleCommand != null) {
+            idleCommand.unregister();
+            idleCommand = null;
+        }
         if (gardenCommand != null) {
             gardenCommand.unregister();
             gardenCommand = null;
