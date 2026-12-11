@@ -1,5 +1,7 @@
 package com.mystipixel.royalgarden.pest;
 
+import com.mystipixel.royalgarden.hooks.RoyalMayorsHook;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +23,19 @@ public final class PestMath {
     /** {@code roll} uniform in {@code [0, 1)}. */
     public static boolean rolls(double percent, double roll) {
         return percent > 0 && roll * 100.0 < percent;
+    }
+
+    /** A mayor perk can make pests from a quarter as likely up to twice as likely. */
+    public static final double MAYOR_RATE_MIN = 0.25;
+    public static final double MAYOR_RATE_MAX = 2.0;
+
+    /** {@code percent} times the mayor multiplier, clamped to [0.25, 2.0], at most 100. */
+    public static double scaledChance(double percent, double multiplier) {
+        double m = RoyalMayorsHook.clamp(multiplier, MAYOR_RATE_MIN, MAYOR_RATE_MAX);
+        if (percent <= 0 || m == 1.0) {
+            return percent;
+        }
+        return Math.min(100.0, percent * m);
     }
 
     /** On a plot holding {@code onPlot}, in a Garden holding {@code inGarden}. */

@@ -95,4 +95,15 @@ class PestMathTest {
         assertTrue(PestMath.outside(48.0, 0, -48, 47, -48, 47));
         assertTrue(PestMath.outside(0, -48.01, -48, 47, -48, 47));
     }
+
+    @Test
+    void mayorMultiplierScalesTheChanceWithinItsRange() {
+        assertEquals(5.0, PestMath.scaledChance(5.0, 1.0));
+        assertEquals(7.5, PestMath.scaledChance(5.0, 1.5));
+        assertEquals(10.0, PestMath.scaledChance(5.0, 9.0));      // capped at x2
+        assertEquals(1.25, PestMath.scaledChance(5.0, 0.05));     // floored at x0.25
+        assertEquals(100.0, PestMath.scaledChance(80.0, 2.0));    // never past 100%
+        assertEquals(0.0, PestMath.scaledChance(0.0, 2.0));       // off stays off
+        assertEquals(5.0, PestMath.scaledChance(5.0, Double.NaN));
+    }
 }

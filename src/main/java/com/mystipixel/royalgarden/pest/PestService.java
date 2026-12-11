@@ -78,6 +78,7 @@ public final class PestService implements Listener {
     private java.util.function.Supplier<String> currency = () -> "copper";
     private Consumer<UUID> changed = owner -> { };
     private java.util.function.Function<String, MilestoneCrop> crops = id -> null;
+    private java.util.function.DoubleSupplier rateMultiplier = () -> 1.0;
     // Entities spawned while a pest's command runs, or null when none is running.
     private List<Entity> capturing;
 
@@ -118,6 +119,11 @@ public final class PestService implements Listener {
         return id == null || id.isBlank() ? null : crops.apply(id);
     }
 
+    /** The mayor's garden_pest_rate multiplier, read on the main thread. */
+    public void setRateMultiplier(java.util.function.DoubleSupplier multiplier) {
+        this.rateMultiplier = multiplier == null ? () -> 1.0 : multiplier;
+    }
+
     /** Told whenever a Garden's pests change; this is how infested plots' effects stay in step. */
     public void onChange(Consumer<UUID> changed) {
         this.changed = changed == null ? owner -> { } : changed;
@@ -138,7 +144,8 @@ public final class PestService implements Listener {
         PestStore.Data data = store.get(owner);
         RandomGenerator random = ThreadLocalRandom.current();
         if (!PestMath.offCooldown(data.lastSpawn(), System.currentTimeMillis(), config.cooldownMillis())
-                || !PestMath.rolls(config.chance(crop.id()), random.nextDouble())) {
+                || !PestMath.rolls(PestMath.scaledChance(config.chance(crop.id()), rateMultiplier.getAsDouble()),
+                        random.nextDouble())) {
             return;
         }
         int plot = PestMath.pickPlot(PestStore.pack(px, pz), eligiblePlots(world), data.counts(),

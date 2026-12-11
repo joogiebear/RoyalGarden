@@ -56,6 +56,7 @@ public final class VisitorService implements Listener {
     private XpSink xp = (owner, amount) -> { };
     private Predicate<UUID> hasGarden = owner -> true;
     private Consumer<UUID> changed = owner -> { };
+    private java.util.function.DoubleSupplier intervalMultiplier = () -> 1.0;
 
     public VisitorService(VisitorConfig config, VisitorStore store, Messages messages, Logger logger) {
         this.config = config;
@@ -81,6 +82,16 @@ public final class VisitorService implements Listener {
     /** For {@code arrivals.require-garden}. */
     public void setHasGarden(Predicate<UUID> hasGarden) {
         this.hasGarden = hasGarden;
+    }
+
+    /** The mayor's garden_visitor_timer multiplier, read on the main thread. */
+    public void setIntervalMultiplier(java.util.function.DoubleSupplier multiplier) {
+        this.intervalMultiplier = multiplier == null ? () -> 1.0 : multiplier;
+    }
+
+    /** arrivals.interval after any mayor perk. */
+    public long intervalMillis() {
+        return VisitorMath.scaledInterval(config.intervalMillis(), intervalMultiplier.getAsDouble());
     }
 
     /** Told whenever a player's queue changes; this is how the NPCs at the barn stay in step. */
@@ -113,7 +124,7 @@ public final class VisitorService implements Listener {
         }
         VisitorStore.Data data = store.get(owner);
         long now = System.currentTimeMillis();
-        long interval = config.intervalMillis();
+        long interval = intervalMillis();
         if (data.lastArrival() == 0) {
             // A new player's clock starts so the first visitor comes after first-arrival, not interval.
             data.setLastArrival(now - interval + Math.min(interval, config.firstArrivalMillis()));
@@ -247,7 +258,7 @@ public final class VisitorService implements Listener {
         if (data.lastArrival() == 0) {
             return config.firstArrivalMillis();
         }
-        return Math.max(0, data.lastArrival() + config.intervalMillis() - System.currentTimeMillis());
+        return Math.max(0, data.lastArrival() + intervalMillis() - System.currentTimeMillis());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

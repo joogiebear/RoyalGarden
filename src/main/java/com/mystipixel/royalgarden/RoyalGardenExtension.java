@@ -25,6 +25,7 @@ import com.mystipixel.royalgarden.garden.UnlockService;
 import com.mystipixel.royalgarden.garden.YamlWriter;
 import com.mystipixel.royalgarden.hooks.BazaarHook;
 import com.mystipixel.royalgarden.hooks.RoyalGardenExpansion;
+import com.mystipixel.royalgarden.hooks.RoyalMayorsHook;
 import com.mystipixel.royalgarden.level.GardenLevels;
 import com.mystipixel.royalgarden.level.LevelConfig;
 import com.mystipixel.royalgarden.level.LevelPlaceholders;
@@ -427,6 +428,8 @@ public final class RoyalGardenExtension extends Extension {
         this.visitors = new VisitorService(visitorConfig, visitorStore, messages, getLogger());
         visitors.setLevels(levels::level, (owner, amount) -> levels.give(owner, amount, "level-source-visitor"));
         visitors.setHasGarden(gardens::hasGarden);
+        RoyalMayorsHook mayors = new RoyalMayorsHook(getLogger());
+        visitors.setIntervalMultiplier(() -> mayors.serverMultiplier("garden_visitor_timer"));
         VisitorBazaar visitorBazaar = new VisitorBazaar(visitors, new BazaarHook(getLogger()), messages, getLogger());
         VisitorMenu visitorMenu = new VisitorMenu(visitors, messages, menu::open, visitorBazaar);
         this.visitorNpcs = new VisitorNpcs(getPlugin(), visitors, messages, visitorMenu::openOffer);
@@ -475,6 +478,7 @@ public final class RoyalGardenExtension extends Extension {
         this.pestConfig = new PestConfig(data, getLogger());
         this.pests = new PestService(getPlugin(), pestConfig, new PestStore(data, getLogger(), writer), messages, gardens,
                 getLogger());
+        pests.setRateMultiplier(() -> mayors.serverMultiplier("garden_pest_rate"));
         VisitorService copperPayer = visitors;
         pests.setPayment(levels::level, (player, amount) -> levels.give(player, amount, "level-source-pest"),
                 copperPayer::payCopper, visitorConfig::copperCurrency);
