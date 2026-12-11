@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
@@ -44,6 +45,7 @@ public final class GardenWorlds {
 
     // Opens in flight, so two requests for the same Garden share one load or one creation.
     private final Map<UUID, CompletableFuture<World>> opening = new ConcurrentHashMap<>();
+    private BooleanSupplier backendReady = () -> true;
 
     // saves and unloads the unloader has in flight, by world name: an open or a reset waits for them
     private final Map<String, CompletableFuture<Void>> busy = new ConcurrentHashMap<>();
@@ -316,26 +318,44 @@ public final class GardenWorlds {
             return inFlight;
         }
         String name = worldName(owner);
-        // an unload in flight would pull the world out from under us; once it is done, load reads its save
-        idle(name)
-                .thenCompose(ignored -> load(name))
-                .thenCompose(world -> world != null
-                        ? CompletableFuture.completedFuture(world)
-                        : create(name))
-                .thenCompose(world -> onMain(() -> {
-                    prepare(world);
-                    return world;
-                }))
-                .whenComplete((world, error) -> {
-                    opening.remove(owner, result);
-                    onOpened.accept(name);
-                    if (error != null) {
-                        result.completeExceptionally(error);
-                    } else {
-                        result.complete(world);
-                    }
-                });
+        try {
+            if (!backendReady.getAsBoolean()) {
+                throw new IllegalStateException("the host's world backend is not ready");
+            }
+            // an unload in flight would pull the world out from under us; once it is done, load reads its save
+            idle(name)
+                    .thenCompose(ignored -> load(name))
+                    .thenCompose(world -> world != null
+                            ? CompletableFuture.completedFuture(world)
+                            : create(name))
+                    .thenCompose(world -> onMain(() -> {
+                        prepare(world);
+                        return world;
+                    }))
+                    .whenComplete((world, error) -> {
+                        opening.remove(owner, result);
+                        try {
+                            onOpened.accept(name);
+                        } finally {
+                            if (error != null) {
+                                result.completeExceptionally(error);
+                            } else {
+                                result.complete(world);
+                            }
+                        }
+                    });
+        } catch (Throwable failed) {
+            // Thrown before the chain could take over: without this the entry would stay in opening and every
+            // later /garden would get the same future, which never completes, until a restart.
+            opening.remove(owner, result);
+            result.completeExceptionally(failed);
+        }
         return result;
+    }
+
+    /** Checked before each open, so a Garden is not opened against a world backend that failed to start. */
+    public void setBackendReady(BooleanSupplier ready) {
+        this.backendReady = ready == null ? () -> true : ready;
     }
 
     // Completes with null if there is no Garden yet. The host has no exists() call, so absence is read
