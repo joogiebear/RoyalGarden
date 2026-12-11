@@ -1,5 +1,7 @@
 package com.mystipixel.royalgarden.visitor;
 
+import com.mystipixel.royalgarden.hooks.RoyalMayorsHook;
+
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
@@ -140,6 +142,19 @@ public final class VisitorMath {
             return new Due(room, elapsed == room ? lastArrival + room * interval : now);
         }
         return new Due((int) elapsed, lastArrival + elapsed * interval);
+    }
+
+    /** A mayor perk can bring visitors up to twice as fast, never slower. */
+    public static final double MAYOR_INTERVAL_MIN = 0.5;
+    public static final double MAYOR_INTERVAL_MAX = 1.0;
+
+    /** {@code interval} times the mayor multiplier, clamped to [0.5, 1.0]; never below 1 ms. */
+    public static long scaledInterval(long interval, double multiplier) {
+        double m = RoyalMayorsHook.clamp(multiplier, MAYOR_INTERVAL_MIN, MAYOR_INTERVAL_MAX);
+        if (interval <= 0 || m >= 1.0) {
+            return interval;
+        }
+        return Math.max(1L, Math.round(interval * m));
     }
 
     /**

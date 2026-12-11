@@ -130,4 +130,14 @@ class VisitorMathTest {
         assertEquals(1_000, VisitorMath.creditOffline(1_000, 0, 9_000, 0.0));     // never recorded
         assertEquals(5_000, VisitorMath.creditOffline(1_000, 5_000, 9_000, -2));  // clamped to 0
     }
+
+    @Test
+    void mayorMultiplierShortensTheIntervalWithinItsRange() {
+        assertEquals(600_000, VisitorMath.scaledInterval(600_000, 1.0));
+        assertEquals(450_000, VisitorMath.scaledInterval(600_000, 0.75));
+        assertEquals(300_000, VisitorMath.scaledInterval(600_000, 0.1));   // floored at x0.5
+        assertEquals(600_000, VisitorMath.scaledInterval(600_000, 3.0));   // a perk never slows visitors
+        assertEquals(0, VisitorMath.scaledInterval(0, 0.5));               // off stays off
+        assertEquals(600_000, VisitorMath.scaledInterval(600_000, Double.NaN));
+    }
 }
