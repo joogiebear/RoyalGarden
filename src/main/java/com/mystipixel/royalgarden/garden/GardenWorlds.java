@@ -535,7 +535,10 @@ public final class GardenWorlds {
     @SuppressWarnings("unchecked")
     private void applyGameRule(World world, String key, ConfigurationSection rules) {
         // The host's resolver: it accepts both 26.2 ids and the classic camelCase names.
-        GameRule<?> rule = IslandWorldRules.resolveRule(key);
+        GameRule<?> rule = IslandWorldRules.resolveRule(GameRuleAliases.id(key));
+        if (rule == null) {
+            rule = IslandWorldRules.resolveRule(key);
+        }
         if (rule == null) {
             logger.warning("world.gamerules: unknown gamerule '" + key + "'; skipped.");
             return;
@@ -544,7 +547,9 @@ public final class GardenWorlds {
             if (rule.getType() == Boolean.class) {
                 world.setGameRule((GameRule<Boolean>) rule, rules.getBoolean(key));
             } else if (rule.getType() == Integer.class) {
-                world.setGameRule((GameRule<Integer>) rule, rules.getInt(key));
+                int value = GameRuleAliases.isFireTick(key) && rules.isBoolean(key)
+                        ? GameRuleAliases.fireTickRadius(rules.getBoolean(key)) : rules.getInt(key);
+                world.setGameRule((GameRule<Integer>) rule, value);
             }
         } catch (RuntimeException rejected) {
             logger.warning("world.gamerules: could not set '" + key + "': " + rejected.getMessage());

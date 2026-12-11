@@ -174,15 +174,15 @@ world:
   # Gardens players are in are saved this often (minutes). 0 = off.
   autosave-minutes: 5
   difficulty: peaceful
-  # Any gamerule; both the classic names and the 26.2 ids work.
+  # Any gamerule, by its current id. Older names (doMobSpawning, doFireTick...) still work.
   gamerules:
-    doMobSpawning: false
-    mobGriefing: false
-    doFireTick: false
-    doInsomnia: false
-    doPatrolSpawning: false
-    doTraderSpawning: false
-    keepInventory: true
+    spawn_mobs: false
+    mob_griefing: false
+    fire_spread_radius_around_player: 0
+    spawn_phantoms: false
+    spawn_patrols: false
+    spawn_wandering_traders: false
+    keep_inventory: true
   border:
     warning-distance: 0
     damage-amount: 0.0

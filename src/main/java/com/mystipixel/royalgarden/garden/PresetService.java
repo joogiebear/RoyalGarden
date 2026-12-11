@@ -157,9 +157,17 @@ public final class PresetService {
             return false;
         }
         UUID payer = player.getUniqueId();
+        long previous = worlds.state(payer).lastApplied(px, pz);
         Runnable refundOnFailure = () -> {
             Player online = Bukkit.getPlayer(payer);
+            // Vault and the give command go by UUID and name, so the Player from the click still works offline
             currency.refund(online != null ? online : player, cost);
+            // nothing was built, so the plot's cooldown goes back to what it was
+            GardenState after = worlds.state(payer);
+            if (after != null && after.lastApplied(px, pz) == now) {
+                after.setLastApplied(px, pz, previous);
+                worlds.saveLater(after);
+            }
             if (online != null) {
                 messages.send(online, "presets-build-failed", "%preset%", name, "%plot%", plot);
             }
