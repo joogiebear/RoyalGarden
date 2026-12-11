@@ -151,16 +151,21 @@ public final class GardenStore {
         }
     }
 
-    /** Called on every change, so a crash never costs a player a plot they just bought. */
-    public void save(GardenState state) {
+    /**
+     * Called on every change, so a crash never costs a player a plot they just bought. Returns false if the
+     * file was not written, so a caller that took money can give it back.
+     */
+    public boolean save(GardenState state) {
         String contents = snapshot(state);
         if (contents == null) {
-            return;
+            return false;
         }
         try {
             writer.writeNow(fileFor(state.owner()).toPath(), contents);
+            return true;
         } catch (IOException e) {
             logger.log(Level.SEVERE, "Could not save Garden state for " + state.owner(), e);
+            return false;
         }
     }
 

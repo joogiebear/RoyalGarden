@@ -8,21 +8,26 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Everything remembered about one player's Garden besides its blocks: unlocked plots (the centre always),
  * each plot's last preset and rebuild time, unfinished rebuilds, and {@link Overgrowth} debris and
  * clearing progress. Plots are packed as {@code pz * grid + px}; the packing never leaves this class.
+ *
+ * <p>Changed on the main thread, but placeholders read it from PlaceholderAPI's threads, so the collections
+ * are safe to read while they change.
  */
 public final class GardenState {
 
     private final UUID owner;
-    private final Set<Integer> unlocked = new LinkedHashSet<>();
-    private final Map<Integer, String> presets = new HashMap<>();
-    private final Map<Integer, Long> lastApplied = new HashMap<>();
-    private final Map<Integer, String> pending = new HashMap<>();
-    private final Map<Integer, Integer> overgrowth = new HashMap<>();
-    private final Map<Integer, int[]> clearing = new HashMap<>();
+    // kept in unlock order; iterate it only while holding its lock (see plots())
+    private final Set<Integer> unlocked = Collections.synchronizedSet(new LinkedHashSet<>());
+    private final Map<Integer, String> presets = new ConcurrentHashMap<>();
+    private final Map<Integer, Long> lastApplied = new ConcurrentHashMap<>();
+    private final Map<Integer, String> pending = new ConcurrentHashMap<>();
+    private final Map<Integer, Integer> overgrowth = new ConcurrentHashMap<>();
+    private final Map<Integer, int[]> clearing = new ConcurrentHashMap<>();
     private boolean legacyWallsCleared;
     private int barnVersion = 1;
     private String farmhouse;
@@ -110,9 +115,11 @@ public final class GardenState {
 
     /** As {@code {px, pz}} pairs, in unlock order. */
     public List<int[]> plots() {
-        List<int[]> out = new ArrayList<>(unlocked.size());
-        for (int k : unlocked) {
-            out.add(unkey(k));
+        List<int[]> out = new ArrayList<>();
+        synchronized (unlocked) {
+            for (int k : unlocked) {
+                out.add(unkey(k));
+            }
         }
         return Collections.unmodifiableList(out);
     }

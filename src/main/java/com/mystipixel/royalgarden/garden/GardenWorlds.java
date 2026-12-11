@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
@@ -44,6 +45,7 @@ public final class GardenWorlds {
 
     // Opens in flight, so two requests for the same Garden share one load or one creation.
     private final Map<UUID, CompletableFuture<World>> opening = new ConcurrentHashMap<>();
+    private BooleanSupplier backendReady = () -> true;
 
     // saves and unloads the unloader has in flight, by world name: an open or a reset waits for them
     private final Map<String, CompletableFuture<Void>> busy = new ConcurrentHashMap<>();
@@ -180,9 +182,9 @@ public final class GardenWorlds {
         }
     }
 
-    /** For a state changed from outside (admin commands). */
-    public void save(GardenState state) {
-        store.save(state);
+    /** For a state changed from outside (admin commands). Returns false if it could not be written. */
+    public boolean save(GardenState state) {
+        return store.save(state);
     }
 
     /** Saved on the writer thread; for changes nothing was paid for. */
@@ -192,14 +194,18 @@ public final class GardenWorlds {
 
     /**
      * Records and persists the unlock. Nothing is generated: every plot is built with the Garden, so this
-     * only changes where the player may go. Returns false if it was not a legal purchase.
+     * only changes where the player may go. Returns false if it was not a legal purchase, or if it could
+     * not be written to disk, in which case it is undone so memory and disk agree.
      */
     public boolean unlock(UUID owner, int px, int pz) {
         GardenState state = store.get(owner);
         if (!state.unlock(px, pz)) {
             return false;
         }
-        store.save(state);
+        if (!store.save(state)) {
+            state.lock(px, pz);                      // puts any debris back as overgrowth, as before the unlock
+            return false;
+        }
         return true;
     }
 
@@ -233,6 +239,15 @@ public final class GardenWorlds {
      * @return false if the plot is already being written, or the preset could not be read
      */
     public boolean rebuild(World world, int px, int pz, String id, boolean paced) {
+        return rebuild(world, px, pz, id, paced, null);
+    }
+
+    /**
+     * As {@link #rebuild(World, int, int, String, boolean)}, and runs {@code onFailed} on the main thread if
+     * the build then fails, so a paid rebuild can be refunded. Not run when the build is cut short by an
+     * unload: that one stays pending and finishes on the next load.
+     */
+    public boolean rebuild(World world, int px, int pz, String id, boolean paced, Runnable onFailed) {
         if (queue.isBuilding(world.getName(), px, pz)) {
             // A second paste over a plot already being written would interleave rows with the first.
             return false;
@@ -260,6 +275,15 @@ public final class GardenWorlds {
                 true, GardenBuilder.ceiling(config.maxTemplateHeight()),
                 paced ? config.pasteTicksPerRow() : 0L,
                 outcome -> {
+                    if (outcome == BuildQueue.Outcome.FAILED && onFailed != null) {
+                        try {
+                            onFailed.run();
+                        } catch (RuntimeException refundFailed) {
+                            logger.log(java.util.logging.Level.SEVERE, "Could not undo the charge for a failed "
+                                    + "rebuild of plot " + GardenLayout.plotName(px, pz) + " in '"
+                                    + world.getName() + "'", refundFailed);
+                        }
+                    }
                     if (owner == null || outcome == BuildQueue.Outcome.UNLOADED) {
                         return;                      // stays pending; resumed on the next load
                     }
@@ -294,26 +318,44 @@ public final class GardenWorlds {
             return inFlight;
         }
         String name = worldName(owner);
-        // an unload in flight would pull the world out from under us; once it is done, load reads its save
-        idle(name)
-                .thenCompose(ignored -> load(name))
-                .thenCompose(world -> world != null
-                        ? CompletableFuture.completedFuture(world)
-                        : create(name))
-                .thenCompose(world -> onMain(() -> {
-                    prepare(world);
-                    return world;
-                }))
-                .whenComplete((world, error) -> {
-                    opening.remove(owner, result);
-                    onOpened.accept(name);
-                    if (error != null) {
-                        result.completeExceptionally(error);
-                    } else {
-                        result.complete(world);
-                    }
-                });
+        try {
+            if (!backendReady.getAsBoolean()) {
+                throw new IllegalStateException("the host's world backend is not ready");
+            }
+            // an unload in flight would pull the world out from under us; once it is done, load reads its save
+            idle(name)
+                    .thenCompose(ignored -> load(name))
+                    .thenCompose(world -> world != null
+                            ? CompletableFuture.completedFuture(world)
+                            : create(name))
+                    .thenCompose(world -> onMain(() -> {
+                        prepare(world);
+                        return world;
+                    }))
+                    .whenComplete((world, error) -> {
+                        opening.remove(owner, result);
+                        try {
+                            onOpened.accept(name);
+                        } finally {
+                            if (error != null) {
+                                result.completeExceptionally(error);
+                            } else {
+                                result.complete(world);
+                            }
+                        }
+                    });
+        } catch (Throwable failed) {
+            // Thrown before the chain could take over: without this the entry would stay in opening and every
+            // later /garden would get the same future, which never completes, until a restart.
+            opening.remove(owner, result);
+            result.completeExceptionally(failed);
+        }
         return result;
+    }
+
+    /** Checked before each open, so a Garden is not opened against a world backend that failed to start. */
+    public void setBackendReady(BooleanSupplier ready) {
+        this.backendReady = ready == null ? () -> true : ready;
     }
 
     // Completes with null if there is no Garden yet. The host has no exists() call, so absence is read
@@ -493,7 +535,10 @@ public final class GardenWorlds {
     @SuppressWarnings("unchecked")
     private void applyGameRule(World world, String key, ConfigurationSection rules) {
         // The host's resolver: it accepts both 26.2 ids and the classic camelCase names.
-        GameRule<?> rule = IslandWorldRules.resolveRule(key);
+        GameRule<?> rule = IslandWorldRules.resolveRule(GameRuleAliases.id(key));
+        if (rule == null) {
+            rule = IslandWorldRules.resolveRule(key);
+        }
         if (rule == null) {
             logger.warning("world.gamerules: unknown gamerule '" + key + "'; skipped.");
             return;
@@ -502,7 +547,9 @@ public final class GardenWorlds {
             if (rule.getType() == Boolean.class) {
                 world.setGameRule((GameRule<Boolean>) rule, rules.getBoolean(key));
             } else if (rule.getType() == Integer.class) {
-                world.setGameRule((GameRule<Integer>) rule, rules.getInt(key));
+                int value = GameRuleAliases.isFireTick(key) && rules.isBoolean(key)
+                        ? GameRuleAliases.fireTickRadius(rules.getBoolean(key)) : rules.getInt(key);
+                world.setGameRule((GameRule<Integer>) rule, value);
             }
         } catch (RuntimeException rejected) {
             logger.warning("world.gamerules: could not set '" + key + "': " + rejected.getMessage());

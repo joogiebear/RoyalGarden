@@ -62,17 +62,29 @@ public final class UpgradeStore {
         return unreadable.contains(player);
     }
 
-    /** Set a level and save. Returns false if the player's file is unreadable. */
+    /**
+     * Set a level and save. Returns false if the player's file is unreadable, or if it could not be written,
+     * in which case the level is put back as it was.
+     */
     public boolean set(UUID player, String crop, int level) {
         if (readOnly(player)) {
             return false;
         }
+        Map<String, Integer> levels = levels(player);
+        Integer before = levels.get(crop);
         if (level <= 0) {
-            levels(player).remove(crop);
+            levels.remove(crop);
         } else {
-            levels(player).put(crop, level);
+            levels.put(crop, level);
         }
-        save(player);
+        if (!save(player)) {
+            if (before == null) {
+                levels.remove(crop);
+            } else {
+                levels.put(crop, before);
+            }
+            return false;
+        }
         return true;
     }
 
@@ -123,10 +135,11 @@ public final class UpgradeStore {
         return out;
     }
 
-    private void save(UUID player) {
+    // false if the file was not written
+    private boolean save(UUID player) {
         Map<String, Integer> values = cache.get(player);
         if (values == null || unreadable.contains(player)) {
-            return;
+            return false;
         }
         YamlConfiguration yaml = new YamlConfiguration();
         for (Map.Entry<String, Integer> entry : values.entrySet()) {
@@ -134,8 +147,10 @@ public final class UpgradeStore {
         }
         try {
             GardenStore.writeAtomically(fileFor(player).toPath(), yaml.saveToString());
+            return true;
         } catch (IOException e) {
             logger.log(Level.SEVERE, "Could not save crop upgrades for " + player, e);
+            return false;
         }
     }
 

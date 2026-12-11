@@ -126,8 +126,9 @@ public final class UpgradeService implements Listener {
         }
         int reached = level(owner, crop) + 1;
         if (!store.set(owner, crop.id(), reached)) {
+            // readOnly was checked above, so this is the save failing (logged); the level is unchanged
             currency.refund(player, cost);
-            messages.send(player, "payment-refunded");
+            messages.send(player, "save-failed-refunded");
             return false;
         }
         changed.accept(player);

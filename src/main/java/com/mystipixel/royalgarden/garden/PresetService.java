@@ -5,6 +5,7 @@ import com.mystipixel.royalgarden.config.GardenConfig;
 import com.mystipixel.royalgarden.config.Messages;
 import com.mystipixel.royalskyblock.currency.Cost;
 import com.mystipixel.royalskyblock.currency.CurrencyService;
+import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 
@@ -155,7 +156,23 @@ public final class PresetService {
             messages.send(player, "payment-failed");
             return false;
         }
-        if (!worlds.rebuild(world, px, pz, entry.id(), true)) {
+        UUID payer = player.getUniqueId();
+        long previous = worlds.state(payer).lastApplied(px, pz);
+        Runnable refundOnFailure = () -> {
+            Player online = Bukkit.getPlayer(payer);
+            // Vault and the give command go by UUID and name, so the Player from the click still works offline
+            currency.refund(online != null ? online : player, cost);
+            // nothing was built, so the plot's cooldown goes back to what it was
+            GardenState after = worlds.state(payer);
+            if (after != null && after.lastApplied(px, pz) == now) {
+                after.setLastApplied(px, pz, previous);
+                worlds.saveLater(after);
+            }
+            if (online != null) {
+                messages.send(online, "presets-build-failed", "%preset%", name, "%plot%", plot);
+            }
+        };
+        if (!worlds.rebuild(world, px, pz, entry.id(), true, refundOnFailure)) {
             currency.refund(player, cost);
             messages.send(player, "presets-failed", "%preset%", name);
             return false;
