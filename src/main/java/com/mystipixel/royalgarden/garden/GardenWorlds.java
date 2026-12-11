@@ -237,6 +237,15 @@ public final class GardenWorlds {
      * @return false if the plot is already being written, or the preset could not be read
      */
     public boolean rebuild(World world, int px, int pz, String id, boolean paced) {
+        return rebuild(world, px, pz, id, paced, null);
+    }
+
+    /**
+     * As {@link #rebuild(World, int, int, String, boolean)}, and runs {@code onFailed} on the main thread if
+     * the build then fails, so a paid rebuild can be refunded. Not run when the build is cut short by an
+     * unload: that one stays pending and finishes on the next load.
+     */
+    public boolean rebuild(World world, int px, int pz, String id, boolean paced, Runnable onFailed) {
         if (queue.isBuilding(world.getName(), px, pz)) {
             // A second paste over a plot already being written would interleave rows with the first.
             return false;
@@ -264,6 +273,15 @@ public final class GardenWorlds {
                 true, GardenBuilder.ceiling(config.maxTemplateHeight()),
                 paced ? config.pasteTicksPerRow() : 0L,
                 outcome -> {
+                    if (outcome == BuildQueue.Outcome.FAILED && onFailed != null) {
+                        try {
+                            onFailed.run();
+                        } catch (RuntimeException refundFailed) {
+                            logger.log(java.util.logging.Level.SEVERE, "Could not undo the charge for a failed "
+                                    + "rebuild of plot " + GardenLayout.plotName(px, pz) + " in '"
+                                    + world.getName() + "'", refundFailed);
+                        }
+                    }
                     if (owner == null || outcome == BuildQueue.Outcome.UNLOADED) {
                         return;                      // stays pending; resumed on the next load
                     }

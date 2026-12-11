@@ -5,6 +5,7 @@ import com.mystipixel.royalgarden.config.GardenConfig;
 import com.mystipixel.royalgarden.config.Messages;
 import com.mystipixel.royalskyblock.currency.Cost;
 import com.mystipixel.royalskyblock.currency.CurrencyService;
+import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 
@@ -155,7 +156,15 @@ public final class PresetService {
             messages.send(player, "payment-failed");
             return false;
         }
-        if (!worlds.rebuild(world, px, pz, entry.id(), true)) {
+        UUID payer = player.getUniqueId();
+        Runnable refundOnFailure = () -> {
+            Player online = Bukkit.getPlayer(payer);
+            currency.refund(online != null ? online : player, cost);
+            if (online != null) {
+                messages.send(online, "presets-build-failed", "%preset%", name, "%plot%", plot);
+            }
+        };
+        if (!worlds.rebuild(world, px, pz, entry.id(), true, refundOnFailure)) {
             currency.refund(player, cost);
             messages.send(player, "presets-failed", "%preset%", name);
             return false;
