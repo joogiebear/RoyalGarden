@@ -180,9 +180,9 @@ public final class GardenWorlds {
         }
     }
 
-    /** For a state changed from outside (admin commands). */
-    public void save(GardenState state) {
-        store.save(state);
+    /** For a state changed from outside (admin commands). Returns false if it could not be written. */
+    public boolean save(GardenState state) {
+        return store.save(state);
     }
 
     /** Saved on the writer thread; for changes nothing was paid for. */
@@ -192,14 +192,18 @@ public final class GardenWorlds {
 
     /**
      * Records and persists the unlock. Nothing is generated: every plot is built with the Garden, so this
-     * only changes where the player may go. Returns false if it was not a legal purchase.
+     * only changes where the player may go. Returns false if it was not a legal purchase, or if it could
+     * not be written to disk, in which case it is undone so memory and disk agree.
      */
     public boolean unlock(UUID owner, int px, int pz) {
         GardenState state = store.get(owner);
         if (!state.unlock(px, pz)) {
             return false;
         }
-        store.save(state);
+        if (!store.save(state)) {
+            state.lock(px, pz);                      // puts any debris back as overgrowth, as before the unlock
+            return false;
+        }
         return true;
     }
 

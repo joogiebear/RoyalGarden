@@ -238,8 +238,9 @@ public final class UnlockService {
             return false;
         }
         if (!worlds.unlock(player.getUniqueId(), px, pz)) {
+            // every rule was checked above, so this is the save failing (logged); the plot stays locked
             currency.refund(player, cost);
-            messages.send(player, "payment-refunded");
+            messages.send(player, "save-failed-refunded");
             return false;
         }
 
