@@ -1,3 +1,8 @@
+## 2026.50.2 - 2026-12-11
+
+### Features
+- mayor perks for visitor timer and pest rate (`33debe8`)
+
 ## 2026.50.1 - 2026-12-10
 
 ### Fixes
